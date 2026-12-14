@@ -21,6 +21,8 @@ Codex 远程网络助手（macOS → SSH → Linux）
   help           显示帮助
 
 快速开始：
+  ./codex-network nodes                   # 一键测速 Google/OpenAI/Claude 节点
+  ./codex-network nodes -i                # 交互向导：测速并按序号直接切节点
   ./codex-network init dev --host my-server
   ./codex-network start dev
   ./codex-network doctor dev

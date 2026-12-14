@@ -59,6 +59,7 @@ class MockControllerHandler(BaseHTTPRequestHandler):
     proxies_data = {}
     delay_map = {}
     required_secret = ""
+    selected_calls = []
 
     def address_string(self):
         return "unix-client"
@@ -74,12 +75,32 @@ class MockControllerHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def _check_auth(self):
         if self.required_secret:
             auth = self.headers.get("Authorization", "")
             if auth != f"Bearer {self.required_secret}":
                 self._send_json(401, {"message": "Unauthorized"})
-                return
+                return False
+        return True
+
+    def do_PUT(self):
+        if not self._check_auth():
+            return
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path.startswith("/proxies/"):
+            group_name = urllib.parse.unquote(parsed.path[len("/proxies/"):])
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            node_name = body.get("name", "")
+            self.selected_calls.append((group_name, node_name))
+            self.send_response(204)
+            self.end_headers()
+            return
+        self._send_json(404, {"message": "Not Found"})
+
+    def do_GET(self):
+        if not self._check_auth():
+            return
 
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/version":
@@ -118,11 +139,12 @@ class NodesCliTests(unittest.TestCase):
         self.env.pop("CODEX_NETWORK_CONTROLLER", None)
         self.env.pop("CODEX_NETWORK_CONTROLLER_SECRET", None)
 
-    def run_nodes(self, *args, code=0):
+    def run_nodes(self, *args, code=0, stdin_text=""):
         result = subprocess.run(
             ["/bin/bash", str(PROJECT / "codex-network"), "nodes", *args],
             cwd=self.root,
             env=self.env,
+            input=stdin_text,
             text=True,
             capture_output=True,
             timeout=15,
@@ -131,12 +153,15 @@ class NodesCliTests(unittest.TestCase):
         return result.stdout, result.stderr
 
     def start_mock_controller(self, proxies, delay_map, secret=""):
+        selected_calls = []
+
         class Handler(MockControllerHandler):
             pass
 
         Handler.proxies_data = proxies
         Handler.delay_map = delay_map
         Handler.required_secret = secret
+        Handler.selected_calls = selected_calls
         # Unix socket 路径在 macOS 上有 104 字节上限，使用短路径。
         sock_dir = tempfile.TemporaryDirectory(prefix="cn-", dir="/tmp")
         self.addCleanup(sock_dir.cleanup)
@@ -146,6 +171,7 @@ class NodesCliTests(unittest.TestCase):
         thread.start()
         self.addCleanup(server.shutdown)
         self.addCleanup(server.server_close)
+        self.last_selected_calls = selected_calls
         return sock_path
 
     def test_help(self):
@@ -282,6 +308,51 @@ class NodesCliTests(unittest.TestCase):
         stdout, _ = self.run_nodes("--controller", endpoint, "-t", "google", "--json", code=1)
         data = json.loads(stdout)
         self.assertEqual(data["nodes"][0]["ok_count"], 0)
+
+    def test_positional_targets_and_auto_use_switch(self):
+        proxies = {
+            "GLOBAL": {"type": "Selector", "now": "DIRECT", "all": ["选择节点", "美国01", "日本01"]},
+            "选择节点": {"type": "Selector", "now": "美国01", "all": ["美国01", "日本01"]},
+            "美国01": {"type": "Shadowsocks"},
+            "日本01": {"type": "Shadowsocks"},
+        }
+        delay_map = {
+            ("美国01", "https://api.openai.com/v1/models"): 300,
+            ("日本01", "https://api.openai.com/v1/models"): 110,
+        }
+        endpoint = self.start_mock_controller(proxies, delay_map)
+
+        # dry-run + --use 不得发起切换
+        self.run_nodes("openai", "--controller", endpoint, "--use", "--dry-run")
+        self.assertEqual(self.last_selected_calls, [])
+
+        # 位置参数 openai + --use 自动切换主 Selector 组到最快节点
+        stdout, _ = self.run_nodes("openai", "--controller", endpoint, "--use")
+        self.assertIn("★ 日本01", stdout)
+        self.assertIn("已自动切换", stdout)
+        self.assertEqual(self.last_selected_calls, [("选择节点", "日本01")])
+
+    def test_interactive_wizard_and_pick_switch(self):
+        proxies = {
+            "选择节点": {"type": "Selector", "now": "美国01", "all": ["美国01", "日本01"]},
+            "美国01": {"type": "Shadowsocks"},
+            "日本01": {"type": "Shadowsocks"},
+        }
+        delay_map = {
+            ("美国01", "https://api.openai.com/v1/models"): 250,
+            ("日本01", "https://api.openai.com/v1/models"): 120,
+        }
+        endpoint = self.start_mock_controller(proxies, delay_map)
+
+        # -i: 选 2(仅 OpenAI) -> 回车(只看可用) -> 输入 1(切换第 1 名)
+        stdout, _ = self.run_nodes("-i", "--controller", endpoint, stdin_text="2\n\n1\n")
+        self.assertIn("已切换", stdout)
+        self.assertEqual(self.last_selected_calls, [("选择节点", "日本01")])
+
+        # --pick 输入 q 不切换
+        self.last_selected_calls.clear()
+        self.run_nodes("openai", "--controller", endpoint, "--pick", stdin_text="q\n")
+        self.assertEqual(self.last_selected_calls, [])
 
 
 if __name__ == "__main__":

@@ -70,25 +70,34 @@ ssh remote-dev
 
 ## 多节点连通性测速（Google / OpenAI / Claude）
 
-`nodes` 命令需要本机 Python 3（仅用标准库，无需安装第三方包），支持并发测试不同代理节点到 Google、OpenAI、Claude 的连通性，并按「可用目标数优先、平均延迟升序」排列。默认只读探测，不切换当前活动节点。
+`nodes` 命令仅依赖本机 Python 3 标准库（无需安装第三方包），支持一键并发测试不同代理节点到 Google、OpenAI、Claude 的连通性，自动标记当前正在使用的节点（`★`），并按「可用目标数优先、平均延迟升序」给出推荐节点。
 
-默认自动探测本机 Clash / Mihomo 控制器（优先检查 Clash Verge / Mihomo Unix socket，其次 `http://127.0.0.1:9097` 和 `http://127.0.0.1:9090`），也支持通过 `--nodes-file` 或 `--node` 测试独立代理列表：
+默认自动发现本机 Clash Verge / Mihomo 代理客户端，无需任何配置即可运行：
 
 ```bash
-# 自动发现 Clash/Mihomo 节点，测试 Google + OpenAI + Claude 并排序
+# 一键测速（Google + OpenAI + Claude），带实时进度条并推荐最快节点
 ./codex-network nodes
 
-# 仅测试 OpenAI 和 Claude，只显示全部可用的前 10 个节点
-./codex-network nodes -t openai,claude --only-available --top 10
+# 交互向导：零参数门槛，选服务 → 测速 → 输入序号直接切换节点
+./codex-network nodes -i
 
-# 按正则筛选地区节点，或指定 Clash 代理组
-./codex-network nodes --filter "美国|日本|新加坡" --group Proxy
+# 快捷指定目标（无需记 -t 参数）
+./codex-network nodes openai
+./codex-network nodes openai claude
 
-# 测试独立代理列表（支持 http/https/socks5/socks5h）
+# 测速后按序号切换，或直接自动切换至第 1 名可用节点
+./codex-network nodes --pick
+./codex-network nodes --use
+
+# 按地区关键词筛选、只看全通节点，或展示全部节点
+./codex-network nodes --filter "美国|日本|新加坡" --only-available
+./codex-network nodes --all
+
+# 测试独立代理列表（支持 http/https/socks5/socks5h）或输出 JSON
 ./codex-network nodes --node "us=http://127.0.0.1:7897" --node "jp=socks5h://127.0.0.1:1080"
 ./codex-network nodes --nodes-file nodes.txt --json
 
-# 仅查看将要测试的节点与目标，不发起网络探测
+# 仅查看将要测试的节点与目标，不发起网络探测或切换
 ./codex-network nodes --dry-run
 ```
 
@@ -97,7 +106,7 @@ ssh remote-dev
 - `openai`：`https://api.openai.com/v1/models`（预期 HTTP `200/401`，过滤地区 403 拦截）
 - `claude`：`https://api.anthropic.com/v1/messages`（预期 HTTP `200/400/401/405`，过滤地区 403 拦截）
 
-可通过 `--google-url`、`--openai-url`、`--claude-url` 覆盖探测地址，通过 `--controller`、`--secret`（或环境变量 `CODEX_NETWORK_CONTROLLER` / `CODEX_NETWORK_CONTROLLER_SECRET`）指定控制器与密钥。
+默认只读探测，仅在显式传入 `--use`、`--pick` 或 `-i` 并确认时才切换 Clash/Mihomo 代理组。高级参数可通过 `./codex-network nodes --help` 查看。
 
 ## SSH 配置
 
