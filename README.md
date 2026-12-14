@@ -58,6 +58,7 @@ ssh remote-dev
 | `./codex-network init [profile] [选项]` | 创建本地配置，默认名称 `default`；不连接 SSH，也不启动服务 |
 | `./codex-network start [profile\|all]` | 创建并加载本用户 launchd 隧道任务，登录后自动启动、断线自动重连 |
 | `./codex-network doctor [profile\|all]` | 只读诊断，不修改配置或重启服务 |
+| `./codex-network nodes [选项]` | 并发测试多个代理节点到 Google/OpenAI/Claude 的连通性并排序 |
 | `./codex-network repair [profile\|all]` | 重启受管理的隧道，再诊断验证 |
 | `./codex-network stop [profile\|all]` | 停止隧道并禁用其自动启动，保留本地配置 |
 | `./codex-network list` | 显示已有配置 |
@@ -65,7 +66,38 @@ ssh remote-dev
 
 `start`、`doctor`、`repair`、`stop` 默认处理 `all`。修改服务前可用 `--dry-run` 查看计划，例如 `./codex-network repair work --dry-run`。`init` 支持 `--host`、`--local-port`、`--remote-port`；非交互运行时必须提供 `--host`。
 
-兼容入口仍可使用：`./setup.sh` 对应初始化，`./doctor.sh` 对应诊断，`./repair.sh` 对应修复。
+兼容入口仍可使用：`./setup.sh` 对应初始化，`./doctor.sh` 对应诊断，`./repair.sh` 对应修复，`./nodes.sh` 对应多节点连通性测速。
+
+## 多节点连通性测速（Google / OpenAI / Claude）
+
+`nodes` 命令需要本机 Python 3（仅用标准库，无需安装第三方包），支持并发测试不同代理节点到 Google、OpenAI、Claude 的连通性，并按「可用目标数优先、平均延迟升序」排列。默认只读探测，不切换当前活动节点。
+
+默认自动探测本机 Clash / Mihomo 控制器（优先检查 Clash Verge / Mihomo Unix socket，其次 `http://127.0.0.1:9097` 和 `http://127.0.0.1:9090`），也支持通过 `--nodes-file` 或 `--node` 测试独立代理列表：
+
+```bash
+# 自动发现 Clash/Mihomo 节点，测试 Google + OpenAI + Claude 并排序
+./codex-network nodes
+
+# 仅测试 OpenAI 和 Claude，只显示全部可用的前 10 个节点
+./codex-network nodes -t openai,claude --only-available --top 10
+
+# 按正则筛选地区节点，或指定 Clash 代理组
+./codex-network nodes --filter "美国|日本|新加坡" --group Proxy
+
+# 测试独立代理列表（支持 http/https/socks5/socks5h）
+./codex-network nodes --node "us=http://127.0.0.1:7897" --node "jp=socks5h://127.0.0.1:1080"
+./codex-network nodes --nodes-file nodes.txt --json
+
+# 仅查看将要测试的节点与目标，不发起网络探测
+./codex-network nodes --dry-run
+```
+
+默认探测地址与判定规则：
+- `google`：`https://www.google.com/generate_204`（预期 HTTP `200/204`）
+- `openai`：`https://api.openai.com/v1/models`（预期 HTTP `200/401`，过滤地区 403 拦截）
+- `claude`：`https://api.anthropic.com/v1/messages`（预期 HTTP `200/400/401/405`，过滤地区 403 拦截）
+
+可通过 `--google-url`、`--openai-url`、`--claude-url` 覆盖探测地址，通过 `--controller`、`--secret`（或环境变量 `CODEX_NETWORK_CONTROLLER` / `CODEX_NETWORK_CONTROLLER_SECRET`）指定控制器与密钥。
 
 ## SSH 配置
 
