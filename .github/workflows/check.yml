@@ -23,7 +23,7 @@ jobs:
           python-version: '3.12'
       - name: 逐文件检查 Bash 语法
         run: |
-          for script in codex-network common.sh setup.sh tunnel.sh doctor.sh repair.sh remote-check.sh nodes.sh; do
+          for script in codex-network lib/*.sh; do
             /bin/bash -n "$script"
           done
       - name: 运行离线回归测试
@@ -33,4 +33,4 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: 检查 Shell 脚本
         if: runner.os == 'Linux'
-        run: shellcheck -x common.sh codex-network setup.sh tunnel.sh doctor.sh repair.sh remote-check.sh nodes.sh
+        run: shellcheck -x codex-network lib/*.sh

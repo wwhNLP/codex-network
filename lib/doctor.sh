@@ -3,7 +3,7 @@
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=common.sh
+# shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/common.sh"
 
 FAILURES=0

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 
-SOURCE = (Path(__file__).resolve().parents[1] / "remote-check.sh").read_text(encoding="utf-8")
+SOURCE = (Path(__file__).resolve().parents[1] / "lib" / "remote-check.sh").read_text(encoding="utf-8")
 PROXY = "http://127.0.0.1:17897"
 PROBE = "https://chatgpt.com/"
 # 只运行明确的解析函数与探针片段，不执行远端脚本的系统发现步骤。

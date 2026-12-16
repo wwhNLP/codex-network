@@ -174,8 +174,63 @@ class CliTests(unittest.TestCase):
     def launch_operations(self):
         return [args[0] for args in self.calls("launchctl")]
 
+    def run_menu(self, answers):
+        # 使用伪终端覆盖真实的交互分支，所有外部命令仍使用离线夹具。
+        master, slave = os.openpty()
+        try:
+            os.write(master, answers.encode())
+            result = subprocess.run(
+                ["/bin/bash", str(PROJECT / "codex-network")],
+                cwd=self.root, env=self.env, stdin=slave, stdout=slave,
+                stderr=subprocess.PIPE, text=True, timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            os.set_blocking(master, False)
+            return os.read(master, 8192).decode()
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_menu_nodes_without_server(self):
+        python = self.bin / "python3"
+        python.write_text('#!/bin/bash\necho "$@"\n')
+        python.chmod(0o700)
+        self.assertIn("nodes.py -i", self.run_menu("1\n"))
+        self.assert_no_management()
+
+    def test_menu_first_run(self):
+        output = self.run_menu("9\n2\n\nmy-server\n\n\n\n")
+        self.assertIn("添加远程服务器", output)
+        self.assertIn("请输入菜单中的编号", output)
+        self.assertIn("SSH_HOST=my-server", (self.config / "default.conf").read_text())
+        self.assert_no_management()
+
+    def test_menu_start_after_confirmation(self):
+        self.run_menu("2\ndev\nmy-server\n\n\ny\n")
+        self.assertIn("bootstrap", self.launch_operations())
+
+    def test_menu_only_starts_selected_server(self):
+        self.write_config("dev")
+        self.write_config("lab")
+        self.run_menu("3\n0\n4\n2\n")
+        self.assertEqual([p.name for p in self.launch.glob("*.plist")], ["io.github.codex-network.lab.plist"])
+
+    def test_external_task_menu_and_resume_hint(self):
+        self.write_config(LAUNCH_LABEL="com.example.external")
+        output = self.run_menu("3\n2\n0\n0\n")
+        self.assertNotIn("启动隧道", output)
+        self.assertIn("重启隧道", output)
+        self.assert_no_management()
+        self.assertIn("./codex-network repair dev", self.run_cli("stop", "dev"))
+
+    def test_menu_unmanaged_server(self):
+        self.write_config(MANAGE_TUNNEL="no")
+        output = self.run_menu("3\n2\n0\n0\n")
+        self.assertNotIn("启动隧道", output)
+        self.assert_no_management()
+
     def test_help_and_empty_configuration(self):
-        self.run_cli("help")
+        self.assertEqual(self.run_cli(), self.run_cli("help"))
         for command in ("init", "start", "doctor", "repair", "stop"):
             with self.subTest(command=command):
                 self.run_cli(command, "--help")

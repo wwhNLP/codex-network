@@ -797,7 +797,7 @@ def prompt_pick_and_switch(shown_rows, controller, proxies, preferred_group):
             return None
         if raw == "":
             rank = 1
-        elif raw.isdigit():
+        elif raw.isdecimal() and len(raw) <= len(str(len(shown_rows))):
             rank = int(raw)
         else:
             print(f"请输入 1–{len(shown_rows)} 之间的数字，或输入 q 退出。", file=sys.stderr)
@@ -806,6 +806,9 @@ def prompt_pick_and_switch(shown_rows, controller, proxies, preferred_group):
             print(f"序号超出范围，请输入 1–{len(shown_rows)}。", file=sys.stderr)
             continue
         chosen = shown_rows[rank - 1]
+        if not chosen["ok_count"]:
+            print("该节点未通过任何目标的测试，请重新选择。", file=sys.stderr)
+            continue
         group_name, _ = detect_primary_selector(proxies, preferred_group=preferred_group, target_node=chosen["name"])
         if not group_name:
             raise NodesError(
@@ -976,8 +979,8 @@ def main(argv=None):
         raise NodesError("--concurrency 必须在 1 到 64 之间。", exit_code=2)
     if args.top < 0:
         raise NodesError("--top 不能为负数。", exit_code=2)
-    if args.use and args.pick:
-        raise NodesError("--use 与 --pick 不能同时使用。", exit_code=2)
+    if args.use and (args.pick or args.interactive):
+        raise NodesError("--use 不能与 --pick 或 --interactive 同时使用。", exit_code=2)
     if args.interactive and args.json:
         raise NodesError("--interactive 不能与 --json 同时使用。", exit_code=2)
     if args.pick and args.json:

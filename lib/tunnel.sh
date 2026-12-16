@@ -2,7 +2,7 @@
 # 使用用户级 launchd 管理隧道；仅 start 创建本工具的任务文件。
 set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=common.sh
+# shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/common.sh"
 
 usage() {
@@ -85,7 +85,7 @@ verify_tunnel() {
 }
 
 operate_target() {
-  local name="$1" service plist code loaded=no temporary
+  local name="$1" resume=start service plist code loaded=no temporary
   resolve_target "$name" || return 2
   if [ "$MANAGE_TUNNEL" = no ]; then
     printf '[%s] 仅诊断配置，跳过隧道管理；用 ./codex-network doctor %s 检查。\n' "$name" "$name"
@@ -94,14 +94,14 @@ operate_target() {
   service="gui/$(id -u)/$LAUNCH_LABEL"
   plist=$(launch_service_path)
   printf '\n[%s] %s：%s\n' "$name" "$operation" "$TUNNEL_HOST"
-  if [ "$operation" = start ] && [ "$LAUNCH_LABEL" != "io.github.codex-network.$TARGET_NAME" ]; then
+  if [ "$operation" = start ] && ! can_install_tunnel; then
     error "现有外部任务请使用 ./codex-network repair ${name}；start 仅安装 io.github.codex-network.${name}。"; return 1
   fi
   if [ "$dry_run" = yes ]; then
     printf '  远端 127.0.0.1:%s → 本机 127.0.0.1:%s\n  任务：%s\n  文件：%s\n' "$REMOTE_PORT" "$LOCAL_PROXY_PORT" "$service" "$plist"
     case "$operation" in
       start) printf '  计划：检查代理及 SSH，生成任务文件，enable / bootstrap，验证远端。\n' ;;
-      restart) printf '  计划：检查代理及 SSH，enable，bootstrap 或 kickstart -k，验证远端。\n' ;;
+      repair) printf '  计划：检查代理及 SSH，enable，bootstrap 或 kickstart -k，验证远端。\n' ;;
       stop) printf '  计划：bootout（若运行中），disable；保留任务文件及日志。\n' ;;
     esac
     return 0
@@ -111,7 +111,8 @@ operate_target() {
   if [ "$operation" = stop ]; then
     if [ "$loaded" = yes ]; then launchctl bootout "$service" || return 1; fi
     launchctl disable "$service" || return 1
-    printf '  [完成] 已停止并禁用登录启动。重新启用：./codex-network start %s\n' "$name"
+    can_install_tunnel || resume=repair
+    printf '  [完成] 已停止并禁用登录启动。重新启用：./codex-network %s %s\n' "$resume" "$name"
     return 0
   fi
 
@@ -169,7 +170,7 @@ operation="${1:-help}"
 [ "$#" -eq 0 ] || shift
 case "$operation" in
   -h|--help|help) usage; exit 0 ;;
-  start|stop|restart) ;;
+  start|stop|repair) ;;
   *) usage >&2; exit 2 ;;
 esac
 selector=all selected=no dry_run=no

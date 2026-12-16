@@ -3,8 +3,8 @@
 # 此文件由入口脚本加载，以下公共变量由调用方读取。
 # shellcheck disable=SC2034
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_DIR="${CODEX_NETWORK_CONFIG_DIR:-$SCRIPT_DIR/config}"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG_DIR="${CODEX_NETWORK_CONFIG_DIR:-$PROJECT_DIR/config}"
 LAUNCH_DIR="${CODEX_NETWORK_LAUNCH_DIR:-$HOME/Library/LaunchAgents}"
 LOG_DIR="${CODEX_NETWORK_LOG_DIR:-$HOME/Library/Logs/codex-network}"
 SSH_OPTIONS=(-T -o BatchMode=yes -o ConnectTimeout=8 -o ConnectionAttempts=1
@@ -136,6 +136,9 @@ prepare_tunnel() {
   fi
   TUNNEL_ARGS+=("$TUNNEL_HOST")
 }
+
+# 自定义标签指向已有外部任务，只能重启或停止。
+can_install_tunnel() { [ "$LAUNCH_LABEL" = "io.github.codex-network.$TARGET_NAME" ]; }
 
 launch_service_path() { printf '%s/%s.plist' "$LAUNCH_DIR" "$LAUNCH_LABEL"; }
 

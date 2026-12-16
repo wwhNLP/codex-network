@@ -2,7 +2,7 @@
 # 初始化只创建本地配置；通过 start 显式启动隧道。
 set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=common.sh
+# shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/common.sh"
 
 usage() {

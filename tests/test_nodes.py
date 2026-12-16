@@ -332,6 +332,20 @@ class NodesCliTests(unittest.TestCase):
         self.assertIn("已自动切换", stdout)
         self.assertEqual(self.last_selected_calls, [("选择节点", "日本01")])
 
+    def test_interactive_rejects_auto_switch(self):
+        _, stderr = self.run_nodes("-i", "--use", code=2)
+        self.assertIn("--interactive", stderr)
+
+    def test_pick_rejects_unreachable_node(self):
+        proxies = {
+            "选节点": {"type": "Selector", "now": "A", "all": ["A", "B"]},
+            "A": {"type": "Shadowsocks"},
+            "B": {"type": "Shadowsocks"},
+        }
+        endpoint = self.start_mock_controller(proxies, {("A", "https://api.openai.com/v1/models"): 100})
+        self.run_nodes("openai", "--controller", endpoint, "--pick", stdin_text="²\n2\nq\n")
+        self.assertEqual(self.last_selected_calls, [])
+
     def test_interactive_wizard_and_pick_switch(self):
         proxies = {
             "选择节点": {"type": "Selector", "now": "美国01", "all": ["美国01", "日本01"]},

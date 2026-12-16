@@ -1,44 +1,53 @@
 #!/usr/bin/env bash
-# 统一入口，保持原有 doctor.sh / repair.sh 可独立使用。
+# 所有用户命令从这里分发，内部脚本由 Bash 或 Python 加载。
 set -u
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=common.sh
-source "$SCRIPT_DIR/common.sh"
+LIB_DIR="$(cd "$(dirname "$0")" && pwd)/lib"
+# shellcheck source=lib/common.sh
+source "$LIB_DIR/common.sh"
 
 usage() {
   cat <<'EOF'
-Codex 远程网络助手（macOS → SSH → Linux）
+用法：./codex-network              打开交互菜单
+      ./codex-network <命令> [参数]
 
-用法：./codex-network <命令> [配置名|all] [选项]
+远程 Codex 联网
+  list                  查看本地配置
+  doctor [配置名|all]   只读检查代理、SSH 隧道和远端 Codex
+  repair [配置名|all]   重启已托管的隧道并验证
+  init [配置名]         创建配置，默认名称为 default
+  start [配置名|all]    启动隧道并设置登录自启
+  stop [配置名|all]     停止隧道并取消登录自启
 
-  init [配置名]  创建本地配置，默认名称 default
-  start          安装并启动隧道，支持 --dry-run
-  doctor         逐层诊断网络，默认检查全部配置
-  nodes          测试多个代理节点到 Google/OpenAI/Claude 的连通性并排序
-  repair         重启隧道并验证，支持 --dry-run
-  stop           停止隧道并禁用登录启动，支持 --dry-run
-  list           列出本地配置
-  help           显示帮助
+本机代理节点（独立使用）
+  nodes [目标]          测试 Google、OpenAI、Claude 连通性并排序
+  nodes -i              交互测速并选择节点
 
-快速开始：
-  ./codex-network nodes                   # 一键测速 Google/OpenAI/Claude 节点
-  ./codex-network nodes -i                # 交互向导：测速并按序号直接切节点
+首次连接请先执行 ssh my-server，确认主机指纹和密钥认证后返回本机。
   ./codex-network init dev --host my-server
   ./codex-network start dev
   ./codex-network doctor dev
 
-首次使用先用 ssh my-server 确认主机指纹并完成密钥认证。
+省略配置名时，doctor、repair、start、stop 会处理全部配置。
+启停或修复前可加 --dry-run 预览。查看参数示例：./codex-network nodes --help
 EOF
 }
+
+if [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  # shellcheck source=lib/menu.sh
+  source "$LIB_DIR/menu.sh"
+  menu
+  exit $?
+fi
 
 command_name="${1:-help}"
 [ "$#" -eq 0 ] || shift
 case "$command_name" in
-  init) exec bash "$SCRIPT_DIR/setup.sh" "$@" ;;
-  start|stop) exec bash "$SCRIPT_DIR/tunnel.sh" "$command_name" "$@" ;;
-  doctor) exec bash "$SCRIPT_DIR/doctor.sh" "$@" ;;
-  nodes) exec bash "$SCRIPT_DIR/nodes.sh" "$@" ;;
-  repair) exec bash "$SCRIPT_DIR/repair.sh" "$@" ;;
+  init|doctor) exec bash "$LIB_DIR/$command_name.sh" "$@" ;;
+  start|repair|stop) exec bash "$LIB_DIR/tunnel.sh" "$command_name" "$@" ;;
+  nodes)
+    require_commands python3 || exit 2
+    exec python3 "$LIB_DIR/nodes.py" "$@"
+    ;;
   list)
     [ "$#" -eq 0 ] || { usage >&2; exit 2; }
     select_targets all || exit 2
